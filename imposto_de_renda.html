@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Calculadora IR mensal + Lançamentos</title>
+  <style>
+    :root{
+      --bg:#0f1724;
+      --card:#0b1220;
+      --accent:#06b6d4;
+      --muted:#98a2b3;
+      --green:#10b981;
+      --red:#ef4444;
+      font-family:Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+      color-scheme: dark;
+    }
+    body{
+      margin:0; padding:24px; background:linear-gradient(180deg,#071025 0%, #071228 50%, #041624 100%);
+      color:#e6eef6;
+      -webkit-font-smoothing:antialiased;
+    }
+    .wrap{max-width:1100px;margin:0 auto;display:grid;grid-template-columns:1fr 420px;gap:20px;}
+    h1{margin:0 0 12px;font-size:20px}
+    .card{background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.03);padding:18px;border-radius:12px;box-shadow:0 6px 18px rgba(2,6,23,0.6)}
+    label{display:block;font-size:13px;color:var(--muted);margin-top:10px}
+    input[type="number"], input[type="text"], select{width:100%;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:inherit;margin-top:6px}
+    .row{display:flex;gap:10px}
+    .row > *{flex:1}
+    button{background:var(--accent);color:#011627;border:0;padding:10px 12px;border-radius:8px;cursor:pointer;margin-top:12px;font-weight:600}
+    button.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted)}
+    .small{font-size:13px;color:var(--muted);margin-top:8px}
+    table{width:100%;border-collapse:collapse;margin-top:12px;font-size:13px}
+    th,td{padding:8px;border-bottom:1px dashed rgba(255,255,255,0.03);text-align:left}
+    .muted{color:var(--muted)}
+    .tot{font-weight:700;font-size:16px}
+    .positive{color:var(--green)}
+    .negative{color:var(--red)}
+    .launch-row{display:flex;gap:8px;align-items:center}
+    .actions{display:flex;gap:8px}
+    .export{background:#111827;border:1px solid rgba(255,255,255,0.03);padding:8px 10px;border-radius:8px;color:var(--muted)}
+    footer{margin-top:18px;color:var(--muted);font-size:13px}
+    .note{background:linear-gradient(90deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); padding:10px;border-radius:8px;margin-top:12px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div>
+      <div class="card">
+        <h1>Calculadora mensal de IR + Lançamentos</h1>
+        <p class="small">Informe seu salário/bruto, dependentes e deduções. O site calcula INSS (tabela 2025) e IRRF (tabela progressiva 2025) e cria o lançamento do mês.</p>
+
+        <label>Mês/Competência</label>
+        <input id="mes" type="month" value="2025-10" />
+
+        <label>Salário bruto (R$)</label>
+        <input id="salario" type="number" step="0.01" value="4000" />
+
+        <div class="row">
+          <div>
+            <label>Dependentes</label>
+            <input id="dependentes" type="number" min="0" value="0" />
+          </div>
+          <div>
+            <label>Usar desconto simplificado mensal?</label>
+            <select id="simplificado">
+              <option value="no">Não (usar deduções manuais)</option>
+              <option value="yes">Sim (aplica desconto simplificado mensal)</option>
+            </select>
+          </div>
+        </div>
+
+        <label>Outras deduções mensais (R$) — pensão, despesas dedutíveis, etc.</label>
+        <input id="outras" type="number" step="0.01" value="0" />
+
+        <div style="display:flex;gap:10px; margin-top:12px;">
+          <button id="calcular">Calcular e lançar</button>
+          <button id="limpar" class="ghost">Limpar lançamentos do mês</button>
+          <button id="exportar" class="export">Exportar CSV</button>
+        </div>
+
+        <div id="resultado" class="note" style="display:none">
+          <div><strong>INSS:</strong> <span id="inssVal">R$ 0,00</span></div>
+          <div><strong>Base de cálculo IRRF:</strong> <span id="baseIR">R$ 0,00</span></div>
+          <div><strong>IRRF retido:</strong> <span id="irrfVal">R$ 0,00</span></div>
+          <div class="small muted">Dedução por dependente usada: <span id="depVal">R$ 0,00</span></div>
+        </div>
+
+        <div class="small muted" style="margin-top:10px">
+          As tabelas usadas são as publicadas para 2025 (faixas IRRF e faixas INSS). Verifique sempre no site da Receita Federal. :contentReference[oaicite:1]{index=1}
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <h1>Lançamentos do mês</h1>
+        <div>
+          <div class="row">
+            <input id="descricao" type="text" placeholder="Descrição (ex: Adiantamento, bônus...)" />
+            <input id="valor" type="number" step="0.01" placeholder="Valor R$" />
+          </div>
+          <div class="row" style="margin-top:8px">
+            <select id="tipo">
+              <option value="receita">Receita</option>
+              <option value="despesa">Despesa</option>
+              <option value="retencao">Retenção (IR/INSS)</option>
+            </select>
+            <button id="adicionar" class="ghost">Adicionar lançamento</button>
+          </div>
+
+          <table id="tabelaLanc" style="display:none">
+            <thead><tr><th>Descrição</th><th>Tipo</th><th>Valor (R$)</th><th></th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <div id="semLanc" class="small muted">Nenhum lançamento ainda.</div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h1>Resumo / Balancete</h1>
+        <div id="balanco">
+          <p class="muted small">Calcule para ver lançamentos automáticos (salário, INSS, IRRF) e seus lançamentos manuais do mês.</p>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <h1>Como funciona (resumido)</h1>
+        <ul class="small muted">
+          <li>Calcula INSS pela tabela progressiva 2025 (faixas até teto informado).</li>
+          <li>Base de cálculo do IR = salário bruto - INSS - (dependentes * R$189,59) - outras deduções (ou desconto simplificado, se selecionado).</li>
+          <li>Aplica tabela progressiva do IR mensal (alíquotas e parcela a deduzir) e obtém o IRRF.</li>
+          <li>Cria automaticamente lançamentos: Salário (receita), INSS (despesa), IRRF (retencao).</li>
+        </ul>
+        <div class="small muted">Fontes: Receita Federal (tabelas IRPF 2025) e tabelas INSS 2025. :contentReference[oaicite:2]{index=2}</div>
+      </div>
+    </div>
+  </div>
+
+  <footer style="max-width:1100px;margin:18px auto 60px;color:var(--muted)">
+    🔨🤖🔧 — Ferramenta demo. Para uso contábil final, valide números com o contador e consulte a legislação atualizada.
+  </footer>
+
+  <script>
+    // ====== TABELAS E CONSTANTES (2025 - conforme fontes citadas) ======
+    // Tabela IRRF mensal (válida a partir de 01/05/2025)
+    const IRRF_TABLE_AFTER_MAY = [
+      {upTo: 2428.80, rate: 0, deduction: 0},
+      {upTo: 2826.65, rate: 0.075, deduction: 182.16},
+      {upTo: 3751.05, rate: 0.15, deduction: 394.16},
+      {upTo: 4664.68, rate: 0.225, deduction: 675.49},
+      {upTo: Infinity, rate: 0.275, deduction: 908.73},
+    ];
+    // Tabela IRRF mensal (de jan a abr de 2025)
+    const IRRF_TABLE_JAN_APR = [
+      {upTo: 2259.20, rate: 0, deduction: 0},
+      {upTo: 2826.65, rate: 0.075, deduction: 169.44},
+      {upTo: 3751.05, rate: 0.15, deduction: 381.44},
+      {upTo: 4664.68, rate: 0.225, deduction: 662.77},
+      {upTo: Infinity, rate: 0.275, deduction: 896.00},
+    ];
+
+    // Dedução por dependente mensal
+    const DEPENDENTE_VAL = 189.59;
+
+    // Desconto simplificado mensal (valor máximo); conforme publicação (pode variar por período)
+    const DESCONTO_SIMPLIFICADO_MENSAL_AFTER_MAY = 607.20;
+    const DESCONTO_SIMPLIFICADO_MENSAL_JAN_APR = 564.80; // caso queira usar
+
+    // INSS (tabela 2025 - faixas mostradas nas fontes)
+    // Para cálculo progressivo por faixas (até teto)
+    const INSS_BRACKETS = [
+      {upTo: 1518.00, rate: 0.075},
+      {upTo: 2793.88, rate: 0.09},
+      {upTo: 4190.83, rate: 0.12},
+      {upTo: 8157.41, rate: 0.14},
+    ];
+
+    // Util helpers
+    const $ = id => document.getElementById(id);
+    const fmt = v => v.toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2});
+
+    // Storage keys
+    function storageKeyForMonth(monthStr){ // monthStr: "YYYY-MM"
+      return `lancamentos_${monthStr}`;
+    }
+
+    // INSS progressive calculation
+    function calculaINSS(salario){
+      if (salario <= 0) return 0;
+      let restante = salario;
+      let total = 0;
+      let lower = 0;
+      for (let i=0;i<INSS_BRACKETS.length;i++){
+        const b = INSS_BRACKETS[i];
+        const faixa = b.upTo - lower;
+        const valorNaFaixa = Math.min(faixa, Math.max(0, restante - lower));
+        // But above logic is awkward: better compute incremental:
+        const prevUp = lower;
+        const upper = b.upTo;
+        const taxable = Math.min(Math.max(0, salario - prevUp), upper - prevUp);
+        if (taxable > 0){
+          total += taxable * b.rate;
+        }
+        lower = upper;
+      }
+      // if salary > highest bracket upTo, contributions stop at teto (calculated above)
+      // total currently computed correctly based on min(salario, teto)
+      return Math.round(total * 100) / 100;
+    }
+
+    // Decide tabela IRRF dependendo da competência (mes)
+    function tabelaIRRFForMonth(monthStr){
+      // monthStr like '2025-05' -> compare year-month
+      if (!monthStr) return IRRF_TABLE_AFTER_MAY;
+      const [y, m] = monthStr.split('-').map(Number);
+      // mudança começou a valer a partir de competência 01/05/2025
+      if (y > 2025) return IRRF_TABLE_AFTER_MAY;
+      if (y === 2025 && m >= 5) return IRRF_TABLE_AFTER_MAY;
+      return IRRF_TABLE_JAN_APR;
+    }
+
+    // Calculo IRRF: baseTributavel = salario - inss - dependentes*dependenteVal - outrasDed - (opcional desconto simplificado)
+    function calculaIRRF(baseTributavel, monthStr){
+      const table = tabelaIRRFForMonth(monthStr);
+      // find bracket
+      let irr = 0;
+      for (let i=0;i<table.length;i++){
+        if (baseTributavel <= table[i].upTo){
+          const rate = table[i].rate;
+          const ded = table[i].deduction;
+          irr = (baseTributavel * rate) - ded;
+          break;
+        }
+      }
+      if (irr < 0) irr = 0;
+      return Math.round(irr * 100) / 100;
+    }
+
+    // UI + eventos
+    function loadLancamentos(monthStr){
+      const key = storageKeyForMonth(monthStr);
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : [];
+    }
+    function saveLancamentos(monthStr, arr){
+      const key = storageKeyForMonth(monthStr);
+      localStorage.setItem(key, JSON.stringify(arr));
+    }
+
+    function renderLancamentos(monthStr){
+      const arr = loadLancamentos(monthStr);
+      const tabela = $('tabelaLanc');
+      const tbody = tabela.querySelector('tbody');
+      tbody.innerHTML = '';
+      if (arr.length === 0){
+        tabela.style.display = 'none';
+        $('semLanc').style.display = 'block';
+      } else {
+        tabela.style.display = '';
+        $('semLanc').style.display = 'none';
+        arr.forEach((l, idx) => {
+          const tr = document.createElement('tr');
+          const tdDesc = document.createElement('td'); tdDesc.textContent = l.descricao;
+          const tdTipo = document.createElement('td'); tdTipo.textContent = l.tipo;
+          const tdVal = document.createElement('td'); tdVal.textContent = "R$ " + fmt(l.valor);
+          const tdAct = document.createElement('td');
+          const btn = document.createElement('button');
+          btn.textContent = 'Remover'; btn.className='ghost'; btn.style.padding='6px 8px';
+          btn.onclick = () => {
+            arr.splice(idx,1);
+            saveLancamentos(monthStr, arr);
+            renderLancamentos(monthStr); renderBalanco(monthStr);
+          };
+          tdAct.appendChild(btn);
+          tr.appendChild(tdDesc); tr.appendChild(tdTipo); tr.appendChild(tdVal); tr.appendChild(tdAct);
+          tbody.appendChild(tr);
+        });
+      }
+    }
+
+    function renderBalanco(monthStr){
+      const arr = loadLancamentos(monthStr);
+      // sumariza
+      let receita=0, despesa=0, retencao=0;
+      arr.forEach(a=>{
+        if (a.tipo === 'receita') receita += a.valor;
+        else if (a.tipo === 'despesa') despesa += a.valor;
+        else if (a.tipo === 'retencao') retencao += a.valor;
+      });
+      const bal = $('balanco');
+      bal.innerHTML = `
+        <div class="muted small">Competência: <strong>${monthStr || '—'}</strong></div>
+        <table style="margin-top:8px">
+          <tbody>
+            <tr><td class="muted">Receitas totais</td><td class="tot">R$ ${fmt(receita)}</td></tr>
+            <tr><td class="muted">Despesas</td><td class="tot negative">R$ ${fmt(despesa)}</td></tr>
+            <tr><td class="muted">Retenções (IR/INSS)</td><td class="tot negative">R$ ${fmt(retencao)}</td></tr>
+            <tr><td class="muted"><strong>Saldo</strong></td><td class="tot">${fmt(receita - despesa - retencao)}</td></tr>
+          </tbody>
+        </table>
+      `;
+    }
+
+    function addLancamento(monthStr, descricao, tipo, valor){
+      const arr = loadLancamentos(monthStr);
+      arr.push({descricao, tipo, valor: Number(Number(valor).toFixed(2))});
+      saveLancamentos(monthStr, arr);
+      renderLancamentos(monthStr); renderBalanco(monthStr);
+    }
+
+    // eventos DOM
+    document.addEventListener('DOMContentLoaded', ()=>{
+      const mesEl = $('mes');
+      const today = new Date();
+      // set default month to current month
+      const defaultMonth = today.toISOString().slice(0,7);
+      if(!$('mes').value) mesEl.value = defaultMonth;
+
+      function currentMonth(){ return mesEl.value || defaultMonth; }
+
+      // initial render
+      renderLancamentos(currentMonth());
+      renderBalanco(currentMonth());
+
+      $('adicionar').addEventListener('click', ()=>{
+        const d = $('descricao').value.trim() || 'Lançamento';
+        const v = Number($('valor').value) || 0;
+        const t = $('tipo').value;
+        if (v === 0) {
+          alert('Valor deve ser diferente de zero.');
+          return;
+        }
+        addLancamento(currentMonth(), d, t, v);
+        $('descricao').value=''; $('valor').value='';
+      });
+
+      $('mes').addEventListener('change', ()=>{
+        renderLancamentos(currentMonth());
+        renderBalanco(currentMonth());
+      });
+
+      $('limpar').addEventListener('click', ()=>{
+        if (!confirm('Limpar todos os lançamentos deste mês?')) return;
+        localStorage.removeItem(storageKeyForMonth(currentMonth()));
+        renderLancamentos(currentMonth()); renderBalanco(currentMonth());
+      });
+
+      $('exportar').addEventListener('click', ()=>{
+        const arr = loadLancamentos(currentMonth());
+        if (arr.length === 0){ alert('Sem lançamentos para exportar.'); return; }
+        const lines = [['Descrição','Tipo','Valor'].join(',')];
+        arr.forEach(r=>{
+          lines.push([`"${r.descricao.replace(/"/g,'""')}"`, r.tipo, r.valor.toFixed(2)].join(','));
+        });
+        const csv = lines.join('\n');
+        const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `lancamentos_${currentMonth()}.csv`;
+        document.body.appendChild(a); a.click(); a.remove();
+        URL.revokeObjectURL(url);
+      });
+
+      $('calcular').addEventListener('click', ()=>{
+        const salario = Number($('salario').value) || 0;
+        const dependentes = Math.max(0, Number($('dependentes').value) || 0);
+        const outras = Number($('outras').value) || 0;
+        const simplificado = $('simplificado').value === 'yes';
+        const mes = currentMonth();
+
+        // INSS
+        const inss = calculaINSS(salario);
+
+        // base de cálculo do IR
+        let base = salario - inss;
+        // aplicar dependentes
+        const depDed = dependentes * DEPENDENTE_VAL;
+        base -= depDed;
+
+        // aplicar outras deduções ou desconto simplificado
+        if (simplificado){
+          // aplica valor do desconto simplificado mensal vigente
+          // se mês >= 2025-05 use DESCONTO_SIMPLIFICADO_MENSAL_AFTER_MAY
+          const [y,m] = (mes || '').split('-').map(Number);
+          let simVal = (y === 2025 && m >= 5) || (y>2025) ? DESCONTO_SIMPLIFICADO_MENSAL_AFTER_MAY : DESCONTO_SIMPLIFICADO_MENSAL_JAN_APR;
+          base -= simVal;
+        } else {
+          base -= outras;
+        }
+
+        if (base < 0) base = 0;
+
+        // IRRF
+        const irrf = calculaIRRF(base, mes);
+
+        // mostrar resultado
+        $('resultado').style.display = '';
+        $('inssVal').textContent = 'R$ ' + fmt(inss);
+        $('baseIR').textContent = 'R$ ' + fmt(base);
+        $('irrfVal').textContent = 'R$ ' + fmt(irrf);
+        $('depVal').textContent = 'R$ ' + fmt(depDed);
+
+        // criar lançamentos automáticos no mês
+        // Antes, carregar e remover lançamentos automáticos preexistentes do tipo 'SALARIO_AUTOMATICO' para não duplicar.
+        const key = storageKeyForMonth(mes);
+        let arr = loadLancamentos(mes);
+        // remove antigos auto-lancamentos (marcados com meta: __auto)
+        arr = arr.filter(a => !a.__auto);
+        // adicionar salário (receita), INSS (despesa), IRRF (retencao)
+        arr.push({descricao:'Salário (bruto)', tipo:'receita', valor: Number(salario.toFixed(2)), __auto:true});
+        arr.push({descricao:'Contribuição INSS', tipo:'despesa', valor: Number(inss.toFixed(2)), __auto:true});
+        arr.push({descricao:'IRRF retido na fonte', tipo:'retencao', valor: Number(irrf.toFixed(2)), __auto:true});
+        saveLancamentos(mes, arr);
+        renderLancamentos(mes);
+        renderBalanco(mes);
+
+        alert('Cálculo realizado e lançamentos automáticos adicionados.');
+      });
+
+    });
+
+    // ====== FIM ======
+  </script>
+</body>
+</html>
